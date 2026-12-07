@@ -6021,7 +6021,7 @@
             <div
                 style="font-size:9px;font-weight:700;color:var(--text-color);opacity:0.4;text-transform:uppercase;letter-spacing:0.7px;font-family:'Poppins',sans-serif;margin-bottom:7px;">
                 Create &amp; Upload</div>
-            <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;margin-bottom:10px;" id="gh-create-bar">
+            <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-bottom:10px;" id="gh-create-bar">
                 <button onclick="createGhFile()" id="gh-new-file-btn"
                     style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;padding:9px 4px;border-radius:10px;border:1px solid rgba(16,185,129,0.25);background:var(--accent-wash);color:var(--accent);font-family:'Poppins',sans-serif;font-size:9px;font-weight:600;cursor:pointer;transition:opacity 0.15s,transform 0.15s;"
                     ontouchstart="this.style.opacity='0.75';this.style.transform='scale(0.95)'"
@@ -6036,14 +6036,23 @@
                     <span class="material-icons-round"
                         style="font-size:17px;pointer-events:none;">create_new_folder</span>New Folder
                 </button>
-                <button onclick="uploadGhFile()"
+                <button id="gh-upload-file-btn" onclick="uploadGhFile()"
                     style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;padding:9px 4px;border-radius:10px;border:1px solid rgba(16,185,129,0.25);background:var(--accent-wash);color:var(--accent);font-family:'Poppins',sans-serif;font-size:9px;font-weight:600;cursor:pointer;transition:opacity 0.15s,transform 0.15s;"
                     ontouchstart="this.style.opacity='0.75';this.style.transform='scale(0.95)'"
                     ontouchend="this.style.opacity='1';this.style.transform='scale(1)'">
                     <span class="material-icons-round"
-                        style="font-size:17px;pointer-events:none;">upload_file</span>Upload
+                        style="font-size:17px;pointer-events:none;">upload_file</span>Upload Files
+                </button>
+                <button id="gh-upload-folder-btn" onclick="uploadGhFile(true)"
+                    style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;padding:9px 4px;border-radius:10px;border:1px solid rgba(16,185,129,0.25);background:var(--accent-wash);color:var(--accent);font-family:'Poppins',sans-serif;font-size:9px;font-weight:600;cursor:pointer;transition:opacity 0.15s,transform 0.15s;"
+                    ontouchstart="if(!this.disabled){this.style.opacity='0.75';this.style.transform='scale(0.95)'}"
+                    ontouchend="if(!this.disabled){this.style.opacity='1';this.style.transform='scale(1)'}">
+                    <span class="material-icons-round"
+                        style="font-size:17px;pointer-events:none;">drive_folder_upload</span>Upload Folder
                 </button>
             </div>
+            <div id="gh-upload-status" role="status"
+                style="font:600 10px 'Poppins',sans-serif;color:var(--text-color);margin-bottom:10px;overflow-wrap:anywhere;" hidden></div>
 
             <!-- OPEN section -->
             <div
@@ -6120,6 +6129,7 @@
     </div>
 
     <input type="file" id="gh-upload-input" style="display:none;" multiple>
+    <input type="file" id="gh-upload-folder-input" style="display:none;" webkitdirectory multiple>
     <input type="file" id="agent-file-input" style="display:none;">
     <input type="file" id="inline-chat-file-input" style="display:none;">
 
@@ -8656,12 +8666,22 @@ let ghCurrentRepo = localStorage.getItem('gh_last_repo') || "", ghCurrentFile = 
             });
         }
 
-        async function ghApi(endpoint, method = 'GET', body = null) {
+        async function ghApi(endpoint, method = 'GET', body = null, { accept = 'application/vnd.github.v3+json', cache = 'default' } = {}) {
             let token = localStorage.getItem('gh_token');
-            let opts = { method, headers: { 'Authorization': `token ${token}`, 'Accept': 'application/vnd.github.v3+json', 'Content-Type': 'application/json' } };
+            let opts = { method, cache, headers: { 'Authorization': `token ${token}`, 'Accept': accept, 'Content-Type': 'application/json' } };
             if (body) opts.body = JSON.stringify(body);
             let res = await fetch(`https://api.github.com${endpoint}`, opts);
-            if (!res.ok) throw new Error(await res.text()); return res.json();
+            if (!res.ok) {
+                const error = new Error(await res.text());
+                error.status = res.status;
+                throw error;
+            }
+            return res.json();
+        }
+
+        function _ghContentsEndpoint(repo, path) {
+            const encodedPath = path.split('/').map(encodeURIComponent).join('/');
+            return `/repos/${repo}/contents/${encodedPath}`;
         }
 
         function encodeB64(str) { return btoa(encodeURIComponent(str).replace(/%([0-9A-F]{2})/g, function (match, p1) { return String.fromCharCode('0x' + p1); })); }
@@ -8778,7 +8798,8 @@ let ghCurrentRepo = localStorage.getItem('gh_last_repo') || "", ghCurrentFile = 
             const _repoEl = document.getElementById('gh-repo-select');
             ghCurrentRepo = (_repoEl ? _repoEl._value : '') || ghCurrentRepo || '';
             if (!ghCurrentRepo) return;
-            localStorage.setItem('gh_last_repo', ghCurrentRepo);
+            const repo = ghCurrentRepo;
+            localStorage.setItem('gh_last_repo', repo);
             _ghUpdateHeaderStatus();
             const tree = document.getElementById('gh-file-tree');
             const breadcrumb = document.getElementById('gh-breadcrumb');
@@ -8791,18 +8812,21 @@ let ghCurrentRepo = localStorage.getItem('gh_last_repo') || "", ghCurrentFile = 
             _ghSelectedItem = null;
             _ghDisableFileActions();
             try {
-                let repoData = await ghApi(`/repos/${ghCurrentRepo}`);
+                let repoData = await ghApi(`/repos/${repo}`);
                 let branchName = repoData.default_branch;
                 // Get the actual latest commit SHA of the default branch to bypass API and CDN caches
-                let refData = await ghApi(`/repos/${ghCurrentRepo}/git/ref/heads/${branchName}`);
+                let refData = await ghApi(`/repos/${repo}/git/ref/heads/${branchName}`);
                 let sha = refData.object.sha;
-                let treeData = await ghApi(`/repos/${ghCurrentRepo}/git/trees/${sha}?recursive=1`);
+                let treeData = await ghApi(`/repos/${repo}/git/trees/${sha}?recursive=1`);
+                if (ghCurrentRepo !== repo) return;
                 _ghTree = treeData.tree;
                 if (!preservePath) {
                     _ghCurrentPath = '';
                 }
                 _ghRenderTree();
-            } catch (e) { tree.innerHTML = '<div class="gh-tree-loading">Failed to load files.</div>'; }
+            } catch (e) {
+                if (ghCurrentRepo === repo) tree.innerHTML = '<div class="gh-tree-loading">Failed to load files.</div>';
+            }
         }
 
         let _ghSelectedItems = new Set();
@@ -8879,16 +8903,31 @@ let ghCurrentRepo = localStorage.getItem('gh_last_repo') || "", ghCurrentFile = 
                             ${isSelected ? '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="3" stroke-linecap="round"><polyline points="20 6 9 17 4 12"/></svg>' : ''}
                         </div>
                         <span class="material-icons-round gh-item-icon">${icon}</span>
-                        <span class="gh-item-name">${item.name}</span>
+                        <span class="gh-item-name"></span>
                     </div>
                     <div class="gh-item-actions">
-                        ${item.type === 'blob' ? `<button class="gh-item-action-btn" title="Open in Editor" onclick="event.stopPropagation();_ghQuickOpen('${item.path}')"><span class="material-icons-round">open_in_new</span></button>` : ''}
-                        ${item.type === 'blob' ? `<button class="gh-item-action-btn" title="Download" onclick="event.stopPropagation();_ghQuickDownload('${item.path}','${item.name}')"><span class="material-icons-round">download</span></button>` : ''}
-                        <button class="gh-item-action-btn" title="Rename" onclick="event.stopPropagation();_ghSelectItem(this.closest('.gh-tree-item'),'${item.path}','${item.name}','${item.type}','${item.sha || ''}');renameGhFile()"><span class="material-icons-round">drive_file_rename_outline</span></button>
-                        <button class="gh-item-action-btn" title="Delete" style="color:#ef4444" onclick="event.stopPropagation();_ghSelectItem(this.closest('.gh-tree-item'),'${item.path}','${item.name}','${item.type}','${item.sha || ''}');deleteGhFile()"><span class="material-icons-round">delete</span></button>
+                        ${item.type === 'blob' ? '<button class="gh-item-action-btn" title="Open in Editor"><span class="material-icons-round">open_in_new</span></button>' : ''}
+                        ${item.type === 'blob' ? '<button class="gh-item-action-btn" title="Download"><span class="material-icons-round">download</span></button>' : ''}
+                        <button class="gh-item-action-btn" title="Rename"><span class="material-icons-round">drive_file_rename_outline</span></button>
+                        <button class="gh-item-action-btn" title="Delete" style="color:#ef4444"><span class="material-icons-round">delete</span></button>
                     </div>
                 `;
                 
+                row.querySelector('.gh-item-name').textContent = item.name;
+                const selectItem = () => _ghSelectItem(row, item.path, item.name, item.type, item.sha || '');
+                const actions = {
+                    'Open in Editor': () => _ghQuickOpen(item.path),
+                    Download: () => _ghQuickDownload(item.path, item.name),
+                    Rename: () => { selectItem(); renameGhFile(); },
+                    Delete: () => { selectItem(); deleteGhFile(); },
+                };
+                row.querySelectorAll('.gh-item-action-btn').forEach(button => {
+                    button.onclick = (event) => {
+                        event.stopPropagation();
+                        actions[button.title]();
+                    };
+                });
+
                 const checkbox = row.querySelector('.gh-item-checkbox');
                 checkbox.onclick = (e) => {
                     e.stopPropagation();
@@ -8905,7 +8944,7 @@ let ghCurrentRepo = localStorage.getItem('gh_last_repo') || "", ghCurrentFile = 
                     if (item.type === 'tree') {
                         _ghCurrentPath = item.path; _ghSelectedItem = null; _ghDisableFileActions(); _ghRenderTree();
                     } else {
-                        _ghSelectItem(row, item.path, item.name, item.type, item.sha || '');
+                        selectItem();
                     }
                 };
                 tree.appendChild(row);
@@ -9024,23 +9063,23 @@ let ghCurrentRepo = localStorage.getItem('gh_last_repo') || "", ghCurrentFile = 
                     const newPath = destFolder ? `${destFolder}/${name}` : name;
                     try {
                         if (isSameRepo) {
-                            const fileData = await ghApi(`/repos/${currentRepo}/contents/${oldPath}`);
-                            await ghApi(`/repos/${currentRepo}/contents/${newPath}`, 'PUT', {
+                            const fileData = await ghApi(_ghContentsEndpoint(currentRepo, oldPath));
+                            await ghApi(_ghContentsEndpoint(currentRepo, newPath), 'PUT', {
                                 message: `Move ${name} to ${destFolder || 'root'}`,
                                 content: fileData.content,
                                 sha: undefined
                             });
-                            await ghApi(`/repos/${currentRepo}/contents/${oldPath}`, 'DELETE', {
+                            await ghApi(_ghContentsEndpoint(currentRepo, oldPath), 'DELETE', {
                                 message: `Delete after move: ${name}`,
                                 sha: fileData.sha
                             });
                         } else {
-                            const fileData = await ghApi(`/repos/${currentRepo}/contents/${oldPath}`);
-                            await ghApi(`/repos/${destRepo}/contents/${newPath}`, 'PUT', {
+                            const fileData = await ghApi(_ghContentsEndpoint(currentRepo, oldPath));
+                            await ghApi(_ghContentsEndpoint(destRepo, newPath), 'PUT', {
                                 message: `Move ${name} from ${currentRepo.split('/').pop()}`,
                                 content: fileData.content
                             });
-                            await ghApi(`/repos/${currentRepo}/contents/${oldPath}`, 'DELETE', {
+                            await ghApi(_ghContentsEndpoint(currentRepo, oldPath), 'DELETE', {
                                 message: `Delete after move to ${destRepo.split('/').pop()}: ${name}`,
                                 sha: fileData.sha
                             });
@@ -9120,8 +9159,8 @@ let ghCurrentRepo = localStorage.getItem('gh_last_repo') || "", ghCurrentFile = 
                     const name = oldPath.split('/').pop();
                     const newPath = destFolder ? `${destFolder}/${name}` : name;
                     try {
-                        const fileData = await ghApi(`/repos/${ghCurrentRepo}/contents/${oldPath}`);
-                        await ghApi(`/repos/${destRepo}/contents/${newPath}`, 'PUT', {
+                        const fileData = await ghApi(_ghContentsEndpoint(ghCurrentRepo, oldPath));
+                        await ghApi(_ghContentsEndpoint(destRepo, newPath), 'PUT', {
                             message: `Copy ${name} from ${ghCurrentRepo.split('/').pop()}`,
                             content: fileData.content
                         });
@@ -9144,8 +9183,8 @@ let ghCurrentRepo = localStorage.getItem('gh_last_repo') || "", ghCurrentFile = 
                 let success = 0, failed = 0;
                 for (const path of items) {
                     try {
-                        const fileData = await ghApi(`/repos/${ghCurrentRepo}/contents/${path}`);
-                        await ghApi(`/repos/${ghCurrentRepo}/contents/${path}`, 'DELETE', {
+                        const fileData = await ghApi(_ghContentsEndpoint(ghCurrentRepo, path));
+                        await ghApi(_ghContentsEndpoint(ghCurrentRepo, path), 'DELETE', {
                             message: `Delete ${path}`,
                             sha: fileData.sha
                         });
@@ -9267,7 +9306,7 @@ let ghCurrentRepo = localStorage.getItem('gh_last_repo') || "", ghCurrentFile = 
 
         async function _ghQuickOpen(path) {
             try {
-                let fileData = await ghApi(`/repos/${ghCurrentRepo}/contents/${path}`);
+                let fileData = await ghApi(_ghContentsEndpoint(ghCurrentRepo, path));
                 ghCurrentSha = fileData.sha; ghCurrentFile = path;
                 localStorage.setItem('gh_last_file', path);
                 let name = path.split('/').pop();
@@ -9285,7 +9324,7 @@ let ghCurrentRepo = localStorage.getItem('gh_last_repo') || "", ghCurrentFile = 
         async function _ghQuickDownload(path, name) {
             showToast('Downloading file...', 'download');
             try {
-                let fileData = await ghApi(`/repos/${ghCurrentRepo}/contents/${path}`);
+                let fileData = await ghApi(_ghContentsEndpoint(ghCurrentRepo, path));
                 const b64 = fileData.content.replace(/\s/g, '');
                 const binaryStr = atob(b64);
                 const bytes = new Uint8Array(binaryStr.length);
@@ -9336,12 +9375,12 @@ let ghCurrentRepo = localStorage.getItem('gh_last_repo') || "", ghCurrentFile = 
                 try {
                     if (item.type === 'blob') {
                         // Get file content first
-                        let fileData = await ghApi(`/repos/${ghCurrentRepo}/contents/${item.path}`);
+                        let fileData = await ghApi(_ghContentsEndpoint(ghCurrentRepo, item.path));
                         let content = fileData.content.replace(/\n/g, '');
                         // Create at new path
-                        await ghApi(`/repos/${ghCurrentRepo}/contents/${newPath}`, 'PUT', { message: `Rename ${item.name} to ${newName}`, content, sha: undefined });
+                        await ghApi(_ghContentsEndpoint(ghCurrentRepo, newPath), 'PUT', { message: `Rename ${item.name} to ${newName}`, content, sha: undefined });
                         // Delete old
-                        await ghApi(`/repos/${ghCurrentRepo}/contents/${item.path}`, 'DELETE', { message: `Remove old ${item.name}`, sha: fileData.sha });
+                        await ghApi(_ghContentsEndpoint(ghCurrentRepo, item.path), 'DELETE', { message: `Remove old ${item.name}`, sha: fileData.sha });
                         cdAlert('Renamed', `"${item.name}" → "${newName}"`, 'success');
                     } else {
                         cdAlert('Rename Folder', 'GitHub does not support direct folder rename. Please rename files individually.', 'info');
@@ -9358,15 +9397,15 @@ let ghCurrentRepo = localStorage.getItem('gh_last_repo') || "", ghCurrentFile = 
                 if (!ok) return;
                 try {
                     if (item.type === 'blob') {
-                        let fileData = await ghApi(`/repos/${ghCurrentRepo}/contents/${item.path}`);
-                        await ghApi(`/repos/${ghCurrentRepo}/contents/${item.path}`, 'DELETE', { message: `Delete ${item.name}`, sha: fileData.sha });
+                        let fileData = await ghApi(_ghContentsEndpoint(ghCurrentRepo, item.path));
+                        await ghApi(_ghContentsEndpoint(ghCurrentRepo, item.path), 'DELETE', { message: `Delete ${item.name}`, sha: fileData.sha });
                         cdAlert('Deleted', `"${item.name}" deleted.`, 'success');
                     } else {
                         // Delete all files in folder
                         const folderFiles = _ghTree.filter(n => n.type === 'blob' && n.path.startsWith(item.path + '/'));
                         for (const f of folderFiles) {
-                            let fd = await ghApi(`/repos/${ghCurrentRepo}/contents/${f.path}`);
-                            await ghApi(`/repos/${ghCurrentRepo}/contents/${f.path}`, 'DELETE', { message: `Delete ${f.path}`, sha: fd.sha });
+                            let fd = await ghApi(_ghContentsEndpoint(ghCurrentRepo, f.path));
+                            await ghApi(_ghContentsEndpoint(ghCurrentRepo, f.path), 'DELETE', { message: `Delete ${f.path}`, sha: fd.sha });
                         }
                         cdAlert('Deleted', `Folder "${item.name}" deleted.`, 'success');
                     }
@@ -9383,7 +9422,7 @@ let ghCurrentRepo = localStorage.getItem('gh_last_repo') || "", ghCurrentFile = 
                 const path = _ghCurrentPath ? `${_ghCurrentPath}/${name}` : name;
                 try {
                     const blankContent = encodeB64(_getBlankContentForFile(name));
-                    await ghApi(`/repos/${ghCurrentRepo}/contents/${path}`, 'PUT', { message: `Create ${name}`, content: blankContent });
+                    await ghApi(_ghContentsEndpoint(ghCurrentRepo, path), 'PUT', { message: `Create ${name}`, content: blankContent });
                     cdAlert('Created', `"${name}" created.`, 'success');
                     _ghTree = []; setTimeout(() => fetchGhFiles(true), 800);
                 } catch (e) { cdAlert('Failed', 'Could not create file.', 'error'); }
@@ -9396,70 +9435,122 @@ let ghCurrentRepo = localStorage.getItem('gh_last_repo') || "", ghCurrentFile = 
                 if (!name) return;
                 const path = _ghCurrentPath ? `${_ghCurrentPath}/${name}/.gitkeep` : `${name}/.gitkeep`;
                 try {
-                    await ghApi(`/repos/${ghCurrentRepo}/contents/${path}`, 'PUT', { message: `Create folder ${name}`, content: btoa('') });
+                    await ghApi(_ghContentsEndpoint(ghCurrentRepo, path), 'PUT', { message: `Create folder ${name}`, content: btoa('') });
                     cdAlert('Created', `Folder "${name}" created.`, 'success');
                     _ghTree = []; setTimeout(() => fetchGhFiles(true), 800);
                 } catch (e) { cdAlert('Failed', 'Could not create folder.', 'error'); }
             });
         }
 
-        function uploadGhFile() {
+        function uploadGhFile(folder = false) {
             if (!ghCurrentRepo) { cdAlert('Upload', 'Select a repository first.', 'info'); return; }
-            const inp = document.getElementById('gh-upload-input');
-            if (!inp) return;
-            inp.value = '';
-            inp.click();
+            const input = document.getElementById(folder ? 'gh-upload-folder-input' : 'gh-upload-input');
+            if (folder && !('webkitdirectory' in input)) {
+                cdAlert('Upload Folder', 'This browser does not support folder selection. Use a browser with folder selection or choose Upload Files.', 'info');
+                return;
+            }
+            input.value = '';
+            input.click();
         }
 
-        document.getElementById('gh-upload-input').addEventListener('change', async (e) => {
-            const files = Array.from(e.target.files);
-            if (!files.length) return;
-            e.target.value = '';
+        const ghUploadFileButton = document.getElementById('gh-upload-file-btn');
+        const ghUploadFolderButton = document.getElementById('gh-upload-folder-btn');
 
-            // 20MB limit per file
-            const tooBig = files.filter(f => f.size > 20 * 1024 * 1024);
-            if (tooBig.length) {
-                cdAlert('Too Large', `${tooBig.map(f => f.name).join(', ')} exceeds 20MB limit.`, 'warn');
+        async function _ghUploadSelection(input) {
+            const files = Array.from(input.files);
+            input.value = '';
+            if (ghUploadFileButton.disabled) return;
+
+            const folder = input.id === 'gh-upload-folder-input';
+            const repo = ghCurrentRepo;
+            const destination = _ghCurrentPath;
+            const token = localStorage.getItem('gh_token');
+            if (!repo || !token) return;
+            if (folder && files.some(file => !file.webkitRelativePath)) {
+                cdAlert('Upload Folder', 'The browser did not provide the folder paths. Choose the folder again.', 'warn');
                 return;
             }
 
-            let uploaded = 0, failed = 0;
-            showToast(`Uploading ${files.length} file${files.length > 1 ? 's' : ''}...`, 'upload_file');
+            const entries = files.map(file => ({ file, path: folder ? file.webkitRelativePath : file.name }));
+            const uploads = folder ? entries.filter(({ path }) => !path.split('/').some(part => part.toLowerCase() === '.git')) : entries;
+            const skipped = entries.length - uploads.length;
+            const skippedMessage = skipped ? ` Skipped ${skipped} file${skipped === 1 ? '' : 's'} in Git metadata directories.` : '';
+            if (!uploads.length) {
+                if (folder) cdAlert('Upload Folder', `The folder has no files to upload.${skippedMessage}`, 'info');
+                return;
+            }
 
-            for (const file of files) {
-                const filePath = _ghCurrentPath ? `${_ghCurrentPath}/${file.name}` : file.name;
-                try {
-                    // Read as base64
-                    const b64 = await new Promise((res, rej) => {
-                        const r = new FileReader();
-                        r.onload = ev => res(ev.target.result.split(',')[1]);
-                        r.onerror = () => rej(new Error('Read failed'));
-                        r.readAsDataURL(file);
-                    });
+            const tooBig = uploads.filter(({ file }) => file.size > 20 * 1024 * 1024);
+            if (tooBig.length) {
+                cdAlert('Too Large', `${tooBig.map(({ path }) => path).join(', ')} exceeds the 20 MB file limit.`, 'warn');
+                return;
+            }
 
-                    // Check if file already exists (to get sha for update)
-                    let sha;
+            let uploaded = 0;
+            let failed = 0;
+            let firstFailure;
+            let nextWriteAt = 0;
+            const status = document.getElementById('gh-upload-status');
+            ghUploadFileButton.disabled = ghUploadFolderButton.disabled = true;
+            status.hidden = false;
+
+            try {
+                for (const { file, path } of uploads) {
+                    status.textContent = `Uploading ${uploaded + failed + 1} of ${uploads.length} · ${path}`;
+                    const filePath = destination ? `${destination}/${path}` : path;
+                    const endpoint = _ghContentsEndpoint(repo, filePath);
                     try {
-                        const existing = await ghApi(`/repos/${ghCurrentRepo}/contents/${filePath}`);
-                        sha = existing.sha;
-                    } catch (_) { sha = undefined; }
+                        const content = await new Promise((resolve, reject) => {
+                            const reader = new FileReader();
+                            reader.onload = () => resolve(reader.result.split(',')[1]);
+                            reader.onerror = () => reject(reader.error);
+                            reader.readAsDataURL(file);
+                        });
 
-                    const body = { message: sha ? `Update ${file.name}` : `Upload ${file.name}`, content: b64 };
-                    if (sha) body.sha = sha;
-                    await ghApi(`/repos/${ghCurrentRepo}/contents/${filePath}`, 'PUT', body);
-                    uploaded++;
-                } catch (err) {
-                    failed++;
+                        if (localStorage.getItem('gh_token') !== token) throw new Error('GitHub connection changed');
+                        let sha;
+                        try {
+                            const existing = await ghApi(endpoint, 'GET', null, {
+                                accept: 'application/vnd.github.object+json',
+                                cache: 'no-store',
+                            });
+                            sha = existing.sha;
+                        } catch (error) {
+                            if (error.status !== 404) throw error;
+                        }
+
+                        const wait = nextWriteAt - Date.now();
+                        if (wait > 0) await new Promise(resolve => setTimeout(resolve, wait));
+                        if (localStorage.getItem('gh_token') !== token) throw new Error('GitHub connection changed');
+                        // Space out folder writes to reduce GitHub secondary rate limiting.
+                        if (folder) nextWriteAt = Date.now() + 1000;
+                        await ghApi(endpoint, 'PUT', { message: `${sha ? 'Update' : 'Upload'} ${path}`, content, sha });
+                        uploaded++;
+                    } catch (error) {
+                        failed++;
+                        firstFailure ??= path;
+                    }
                 }
+            } finally {
+                status.textContent = '';
+                status.hidden = true;
+                ghUploadFileButton.disabled = ghUploadFolderButton.disabled = false;
             }
 
-            _ghTree = []; setTimeout(() => fetchGhRepos(true), 800);
-            if (failed === 0) {
-                cdAlert('Uploaded', `${uploaded} file${uploaded > 1 ? 's' : ''} uploaded successfully.`, 'success');
-            } else {
-                cdAlert('Partial Upload', `${uploaded} uploaded, ${failed} failed. Check permissions.`, 'warn');
+            if (uploaded > 0) {
+                setTimeout(() => {
+                    if (ghCurrentRepo === repo && localStorage.getItem('gh_token') === token) fetchGhFiles(true);
+                }, 800);
             }
-        });
+            if (failed === 0) {
+                cdAlert('Uploaded', `${uploaded} file${uploaded === 1 ? '' : 's'} uploaded successfully.${skippedMessage}`, 'success');
+            } else {
+                cdAlert(uploaded ? 'Partial Upload' : 'Upload Failed', `${uploaded} uploaded, ${failed} failed. Could not upload "${firstFailure}".${skippedMessage}`, 'warn');
+            }
+        }
+
+        document.getElementById('gh-upload-input').addEventListener('change', event => _ghUploadSelection(event.currentTarget));
+        document.getElementById('gh-upload-folder-input').addEventListener('change', event => _ghUploadSelection(event.currentTarget));
 
         // ── COMMIT MODAL — custom inline, no browser dialogs ──
         function _showCommitModal() {
@@ -9604,9 +9695,9 @@ let ghCurrentRepo = localStorage.getItem('gh_last_repo') || "", ghCurrentFile = 
 
             try {
                 let latestSha;
-                try { let fd = await ghApi(`/repos/${ghCurrentRepo}/contents/${ghCurrentFile}`); latestSha = fd.sha; }
+                try { let fd = await ghApi(_ghContentsEndpoint(ghCurrentRepo, ghCurrentFile)); latestSha = fd.sha; }
                 catch (e) { latestSha = ghCurrentSha; }
-                const res = await ghApi(`/repos/${ghCurrentRepo}/contents/${ghCurrentFile}`, 'PUT', {
+                const res = await ghApi(_ghContentsEndpoint(ghCurrentRepo, ghCurrentFile), 'PUT', {
                     message: msg, content: encodeB64(editor.getValue()), sha: latestSha
                 });
                 ghCurrentSha = res.content.sha;
@@ -9736,7 +9827,7 @@ let ghCurrentRepo = localStorage.getItem('gh_last_repo') || "", ghCurrentFile = 
                 rowEl.appendChild(loader);
 
                 try {
-                    const prevFile = await ghApi(`/repos/${ghCurrentRepo}/contents/${ghCurrentFile}?ref=${sha}`);
+                    const prevFile = await ghApi(`${_ghContentsEndpoint(ghCurrentRepo, ghCurrentFile)}?ref=${sha}`);
                     const prevContent = decodeB64(prevFile.content);
                     const curTab = fileTabs.find(t => t.id === activeTabId);
                     if (curTab) curTab.content = prevContent;
@@ -9786,7 +9877,7 @@ let ghCurrentRepo = localStorage.getItem('gh_last_repo') || "", ghCurrentFile = 
                         const batch = files.slice(i, i + BATCH);
                         await Promise.all(batch.map(async (f) => {
                             try {
-                                let fileData = await ghApi(`/repos/${ghCurrentRepo}/contents/${f.path}`);
+                                let fileData = await ghApi(_ghContentsEndpoint(ghCurrentRepo, f.path));
                                 let content = decodeB64(fileData.content);
                                 let name = f.path.split('/').pop();
                                 openFileInTab(name, content, !firstTab); firstTab = false; loaded++;
@@ -11342,11 +11433,11 @@ Rules:
                         if (msg === null) return;
                         try {
                             const contentB64 = encodeB64(blankContent);
-                            await ghApi(`/repos/${repo}/contents/${fname}`, 'PUT', {
+                            await ghApi(_ghContentsEndpoint(repo, fname), 'PUT', {
                                 message: msg, content: contentB64
                             });
                             ghCurrentRepo = repo; ghCurrentFile = fname;
-                            const updated = await ghApi(`/repos/${repo}/contents/${fname}`);
+                            const updated = await ghApi(_ghContentsEndpoint(repo, fname));
                             ghCurrentSha = updated.sha;
                             cdAlert('Uploaded', `"${fname}" created in ${repo}`, 'success');
                         } catch (e) { cdAlert('Upload Failed', e.message, 'error'); }
