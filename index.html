@@ -1996,6 +1996,144 @@
         #magic-height { width: 72px; accent-color: var(--accent); }
         #magic-parse { margin-left: auto; }
         #magic-note:empty { display: none; }
+
+        /* Compact JSON Magic redesign. Existing functionality, dimensions and animations retained. Visual testing pending. */
+        #magic-box {
+            border-radius: 18px;
+            background: linear-gradient(145deg, rgba(128,128,128,.045), transparent 65%), var(--glass-bg);
+            box-shadow: 0 16px 48px rgba(0,0,0,.28), inset 0 1px 0 rgba(255,255,255,.05);
+        }
+        #magic-box::backdrop {
+            background: rgba(0,0,0,.48);
+            backdrop-filter: blur(5px);
+            -webkit-backdrop-filter: blur(5px);
+        }
+        #magic-title {
+            display: flex;
+            align-items: center;
+            gap: 5px;
+            font-weight: 600;
+            letter-spacing: -.25px;
+        }
+        #magic-title::before {
+            content: 'auto_awesome';
+            font-family: 'Material Icons Round';
+            font-feature-settings: 'liga';
+            font-size: 16px;
+            font-weight: normal;
+            color: var(--accent);
+        }
+        #magic-box header .cdlg-btn {
+            border-radius: 9px;
+            background: rgba(128,128,128,.07);
+            box-shadow: inset 0 0 0 1px var(--glass-border);
+            transition: background .18s ease, transform .15s ease, box-shadow .18s ease;
+        }
+        #magic-box header .cdlg-btn:active:not(:disabled) {
+            transform: scale(.92);
+            background: var(--accent-wash);
+        }
+        #magic-box #magic-paste {
+            background: var(--accent-mist);
+            color: var(--accent);
+            font-weight: 600;
+            box-shadow: inset 0 0 0 1px var(--accent-dim);
+        }
+        #magic-box #magic-json {
+            border-radius: 10px;
+            background: var(--editor-bg);
+            box-shadow: inset 0 2px 5px rgba(0,0,0,.08);
+            transition: border-color .18s ease, box-shadow .18s ease;
+        }
+        #magic-box #magic-json:focus {
+            border-color: var(--accent);
+            outline: none;
+            box-shadow: 0 0 0 2px var(--accent-dim);
+        }
+        #magic-json::placeholder {
+            color: var(--text-color);
+            opacity: .38;
+        }
+        #magic-box footer label {
+            opacity: .65;
+            font-weight: 600;
+        }
+        #magic-box #magic-height {
+            appearance: none;
+            -webkit-appearance: none;
+            height: 4px;
+            border-radius: 999px;
+            background: rgba(128,128,128,.22);
+            cursor: pointer;
+        }
+        #magic-height::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            width: 13px;
+            height: 13px;
+            border-radius: 50%;
+            background: var(--accent);
+            box-shadow: 0 0 0 3px var(--accent-dim);
+        }
+        #magic-height::-moz-range-thumb {
+            width: 13px;
+            height: 13px;
+            border: none;
+            border-radius: 50%;
+            background: var(--accent);
+            box-shadow: 0 0 0 3px var(--accent-dim);
+        }
+        #magic-box #magic-clear {
+            border-radius: 9px;
+            background: rgba(239,68,68,.09);
+            color: #ef4444;
+            box-shadow: inset 0 0 0 1px rgba(239,68,68,.16);
+        }
+        #magic-box #magic-parse {
+            border-radius: 9px;
+            background: linear-gradient(155deg,rgba(255,255,255,.13),transparent 60%),var(--accent-fill);
+            color: white;
+            font-weight: 600;
+            box-shadow: inset 0 1px 0 rgba(255,255,255,.12),0 2px 6px rgba(0,0,0,.12);
+        }
+        #magic-box #magic-parse:active:not(:disabled), #magic-box #magic-clear:active:not(:disabled) {
+            transform: scale(.95);
+        }
+        #magic-box #magic-progress {
+            border-radius: 12px;
+            box-shadow: inset 0 1px 0 rgba(255,255,255,.035);
+        }
+        #magic-box .mp-prog-track {
+            box-shadow: inset 0 1px 3px rgba(0,0,0,.12);
+        }
+        #magic-box .mp-prog-fill {
+            box-shadow: 0 0 8px var(--accent-dim);
+        }
+        #magic-box .mp-prog-step {
+            border-radius: 6px;
+        }
+        #magic-prompt-dialog {
+            background: linear-gradient(145deg,rgba(128,128,128,.045),transparent 65%),var(--glass-bg);
+            border-radius: 18px;
+        }
+        #magic-prompt-dialog .mp-guide {
+            box-shadow: inset 0 1px 4px rgba(0,0,0,.06);
+        }
+        #magic-prompt-dialog .mp-choice {
+            border-radius: 10px;
+            background: var(--accent-mist);
+        }
+        #magic-prompt-dialog .mp-choice:active {
+            background: var(--accent-wash);
+        }
+        #magic-review-bar {
+            background: linear-gradient(145deg,rgba(128,128,128,.05),transparent 65%),var(--glass-bg);
+        }
+        #magic-review-bar .mrb-reject {
+            background: linear-gradient(135deg,#ef4444,#b91c1c) !important;
+        }
+        #magic-review-bar .mrb-accept {
+            background: var(--accent-fill) !important;
+        }
         #magic-progress { margin-top: 8px; padding: 10px 12px; border-radius: 16px; background: var(--editor-bg); border: 1px solid var(--glass-border); display: flex; flex-direction: column; gap: 7px; transition: border-color 0.25s ease, background 0.25s ease; }
         #magic-progress[hidden] { display: none; }
         #magic-progress.mp-error { border-color: rgba(239, 68, 68, 0.55); background: rgba(239, 68, 68, 0.08); animation: mpShake 0.35s ease; }
@@ -5403,7 +5541,7 @@
                         <line x1="21" y1="21" x2="16.65" y2="16.65" />
                     </svg>
                 </button>
-                <button type="button" id="header-magic-btn" class="icon-btn no-select" title="JSON Magic" aria-label="Open JSON Magic" onclick="parseMagicJson(true)" style="width:30px;height:30px;min-width:30px;background:none;color:var(--accent);font:bold 14px monospace;">{ }</button>
+                <button type="button" id="header-magic-btn" class="icon-btn no-select" title="JSON Magic" aria-label="Open JSON Magic" onclick="parseMagicJson(true)" style="width:30px;height:30px;min-width:30px;background:none;color:var(--accent);font:bold 14px monospace;"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="pointer-events:none;flex-shrink:0;"><path d="M7 3H5a2 2 0 0 0-2 2v4l-2 3 2 3v4a2 2 0 0 0 2 2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v4l2 3-2 3v4a2 2 0 0 1-2 2h-2"/><path d="m12 5 1.7 5.3L19 12l-5.3 1.7L12 19l-1.7-5.3L5 12l5.3-1.7L12 5Z" fill="currentColor" stroke="none"/></svg></button>
                 <!-- Nav hide/show toggle -->
                 <button class="icon-btn no-select" id="nav-hide-btn"
                     style="width:30px;height:30px;background:none;min-width:30px;" onclick="toggleNavVisibility()"
